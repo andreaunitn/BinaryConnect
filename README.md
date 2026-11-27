@@ -1,56 +1,88 @@
 # BinaryConnect
 
-## Motivations
+A PyTorch port of [BinaryConnect](https://github.com/MatthieuCourbariaux/BinaryConnect) by Matthieu Courbariaux,
+the code of the paper [BinaryConnect: Training Deep Neural Networks with binary weights during propagations](http://arxiv.org/abs/1511.00363).
 
-The goal of this repository is to enable the reproduction of the experiments described in  
-[BinaryConnect: Training Deep Neural Networks with binary weights during propagations](http://arxiv.org/abs/1511.00363).
-The repository associated with the subsequent article,
-[Neural Networks with Few Multiplications](http://arxiv.org/abs/1510.03009),
-is available [here](https://github.com/hantek/BinaryConnect).
+During training, the weights are binarized to ±H in the forward and backward passes. The real-valued weights
+are kept for the parameter updates and clipped to [-H, H]. Binarization can be deterministic (sign) or stochastic.
 
-## Requirements
+## Installation
 
-* Python, Numpy, Scipy
-* [Theano](http://deeplearning.net/software/theano/install.html) (Bleeding edge version)
-* [Pylearn2](http://deeplearning.net/software/pylearn2/)
-* [Lasagne](http://lasagne.readthedocs.org/en/latest/user/installation.html)
-* [PyTables](http://www.pytables.org/usersguide/installation.html) (only for the SVHN dataset)
-* a fast Nvidia GPU or a large amount of patience
+```bash
+pip install -r requirements.txt
+```
 
-## MNIST
+Requires Python 3.9+, PyTorch, torchvision, NumPy and SciPy (SciPy is only needed for SVHN). A CUDA GPU is strongly recommended.
+Datasets are downloaded automatically into `data/`.
 
-    python mnist.py
-    
-This python script trains an MLP on MNIST with the deterministic version of BinaryConnect.
-It should run for about 20 minutes on a GTX 680 GPU.
-The final test error should be around **1.12%**.
-Please note that this is NOT the experiment reported in the article (which is in the "master" branch of the repository).
+## Usage
 
-## CIFAR-10
+**Training**
 
-    python cifar10.py
-    
-This python script trains a CNN on CIFAR-10 with the stochastic version of BinaryConnect.
-It should run for about 20 hours on a Titan Black GPU.
-The final test error should be around **8.27%**.
+```bash
+python train.py mnist            # MLP, deterministic BinaryConnect
+python train.py cifar10          # CNN, stochastic BinaryConnect
+python train.py svhn             # CNN, stochastic BinaryConnect
+```
 
-## SVHN
+| Option | Effect |
+|---|---|
+| `--num-epochs N` | train for N epochs (the LR decay adapts) |
+| `--no-binary` | same network with real-valued weights |
+| `--stochastic` / `--no-stochastic` | stochastic or deterministic binarization |
+| `--output PATH` | checkpoint path (default `checkpoints/<dataset>.pt`) |
 
-    export SVHN_LOCAL_PATH=/Tmp/SVHN/
-    python svhn_preprocessing.py
+The model with the best validation error is saved.
 
-This python script (taken from Pylearn2) computes a preprocessed (GCN and ZCA whitening) version of the SVHN dataset in a temporary folder (SVHN_LOCAL_PATH).
+**Testing**
 
-    python svhn.py
-    
-This python script trains a CNN on SVHN with the stochastic version of BinaryConnect.
-It should run for about 2 days on a Titan Black GPU.
-The final test error should be around **2.15%**.
+```bash
+python test.py checkpoints/mnist.pt                  # validation and test error
+python test.py checkpoints/mnist.pt --numpy          # MLP with binary weights, in NumPy
+python test.py checkpoints/mnist.pt --fixed-point    # same, in fixed point (--nob 12 --noib 6)
+python test.py checkpoints/mnist.pt --export params.npz
+```
 
-## How to play with it
+For the MNIST MLP, each layer and its batch normalization are folded into binary weights `W` and two vectors `a`, `b`,
+so that a layer computes `a * (x · W) + b`.
 
-The python scripts mnist.py, cifar10.py and svhn.py contain all the relevant hyperparameters.
-It is very straightforward to modify them.
-binary_connect.py contains the binarization function (called binarization).
+**Slurm cluster**
 
-Have fun!
+```bash
+sbatch run.sh cifar10            # arguments are passed to train.py, the log goes to logs/
+```
+
+## Expected results
+
+Test error reported by the original repository:
+
+| Dataset | Model | BinaryConnect | Test error |
+|---|---|---|---|
+| MNIST | MLP 3×1280 | deterministic | 1.12% |
+| CIFAR-10 | CNN | stochastic | 8.27% |
+| SVHN | CNN | stochastic | 2.15% |
+
+With stochastic BinaryConnect, testing uses the real-valued weights, as in the original.
+
+## Project structure
+
+| File | Content |
+|---|---|
+| `binary_connect.py` | binarization, `BinaryLinear` / `BinaryConv2d` layers, optimizer with per-layer LR scale and weight clipping |
+| `batch_norm.py` | batch normalization that matches the original Lasagne layer |
+| `models.py` | MLP and CNN architectures |
+| `datasets.py` | data loading and preprocessing (GCN, ZCA whitening, local contrast normalization) |
+| `config.py` | hyperparameters |
+| `train.py` / `test.py` | training and testing |
+| `deploy.py` | batch norm folding and NumPy / fixed point inference |
+| `run.sh` | Slurm job script |
+
+## Differences from the original
+
+- Theano, Lasagne and Pylearn2 are replaced by PyTorch and torchvision. The preprocessing is reimplemented from Pylearn2.
+- SVHN local contrast normalization is applied to all channels. Pylearn2's version only normalized one channel.
+- Validation and test errors are computed on all the examples, including the last incomplete batch.
+
+## License
+
+GPL v3, as the original code (see `LICENSE.txt`).

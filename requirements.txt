@@ -1,0 +1,4 @@
+torch>=2.0
+torchvision
+numpy
+scipy  # only needed to read the SVHN .mat files
